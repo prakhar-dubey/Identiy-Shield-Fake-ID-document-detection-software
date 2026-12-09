@@ -1,4 +1,4 @@
-# IdentityShield
+# Identity Shield
 
 ### Identity Document Screening Assistant
 
