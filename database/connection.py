@@ -5,7 +5,10 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Iterator
 
-from sqlalchemy import Engine, create_engine, event, text
+import threading
+
+from sqlalchemy import Engine, create_engine, event, inspect, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from config.settings import get_settings
@@ -84,10 +87,34 @@ def get_db_session() -> Iterator[Session]:
         session.close()
 
 
+_init_lock = threading.Lock()
+_PG_INIT_ADVISORY_LOCK_ID = 84729104
+
+
 def init_db() -> None:
-    """Create tables if they do not yet exist (complemented by Alembic migrations)."""
+    """Create tables safely across concurrent workers (SQLite & PostgreSQL)."""
     engine = get_engine()
-    Base.metadata.create_all(bind=engine)
+    with _init_lock:
+        if engine.dialect.name == "postgresql":
+            with engine.connect() as conn:
+                conn.execute(text(f"SELECT pg_advisory_lock({_PG_INIT_ADVISORY_LOCK_ID})"))
+                try:
+                    insp = inspect(conn)
+                    if not (insp.has_table("users") and insp.has_table("ledger_blocks")):
+                        Base.metadata.create_all(bind=conn)
+                        conn.commit()
+                except IntegrityError:
+                    conn.rollback()
+                    insp = inspect(conn)
+                    if not (insp.has_table("users") and insp.has_table("ledger_blocks")):
+                        raise
+                finally:
+                    try:
+                        conn.execute(text(f"SELECT pg_advisory_unlock({_PG_INIT_ADVISORY_LOCK_ID})"))
+                    except Exception:
+                        pass
+        else:
+            Base.metadata.create_all(bind=engine)
     logger.info("Database schema verified.")
 
 

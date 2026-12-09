@@ -21,9 +21,17 @@ from config.settings import get_settings
 from database.connection import get_db_session, init_db
 from database.repository import get_persisted_settings
 
-# Initialize schema & apply persisted runtime thresholds on startup
+# Initialize schema & apply persisted runtime thresholds once per server process
 _cfg = get_settings()
-init_db()
+
+
+@st.cache_resource
+def _init_app_schema_once(_db_url: str) -> bool:
+    init_db()
+    return True
+
+
+_init_app_schema_once(_cfg.database_url)
 try:
     with get_db_session() as _s:
         _persisted = get_persisted_settings(_s)
