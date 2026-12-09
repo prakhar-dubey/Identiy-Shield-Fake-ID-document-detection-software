@@ -33,7 +33,7 @@ from services.ml_calibration import extract_calibration_features, predict_calibr
 from services.ocr_service import OCRResult, get_ocr_service
 from services.official_verification import get_official_verification_provider
 from services.risk_scoring import compute_risk_assessment
-from services.text_verification import verify_extracted_text
+from services.text_verification import detect_identity_document_presence, verify_extracted_text
 from services.watchlist_service import screen_against_watchlist
 from utils.logging_config import get_logger
 from utils.security import compute_sha256, get_upload_rate_limiter
@@ -248,34 +248,64 @@ def run_document_analysis(
     service_statuses["authenticity_checks"] = auth_output.status
     all_findings.extend(auth_output.findings)
 
-    # Step 4: Independent image integrity analysis (uses raw bytes, OCR text regions, and portrait box)
+    # Check whether the uploaded image exhibits any standard identity-document markers
+    is_valid_document, doc_presence_evidence = detect_identity_document_presence(
+        ocr_result,
+        extracted_records,
+        auth_decoded_payload=auth_output.decoded_payload,
+    )
+    if not is_valid_document:
+        all_findings.append(
+            {
+                "source_service": "text_verification",
+                "field_name": None,
+                "rule_id": "DOC_NOT_AN_IDENTITY_DOCUMENT",
+                "category": "Document Standard Presence",
+                "severity": "high",
+                "confidence": 0.95,
+                "explanation": (
+                    "The uploaded image does not appear to be any supported identity or travel document "
+                    "(no recognizable document headers, ID number formats, dates, MRZ lines, or QR codes were found). "
+                    "Please upload a valid Aadhaar, PAN, Passport, Visa, Permit, or Driving Licence."
+                ),
+                "evidence": doc_presence_evidence,
+            }
+        )
+
+    # Step 4: Independent image integrity analysis (skipped if upload is not a document)
     _notify(stage_callback, "Analyzing image integrity, metadata, and region forensics...", 0.68)
     case_dir = doc_result.original_path.parent if doc_result.original_path else None
     is_jpeg = doc_result.file_info.detected_mime == "image/jpeg"
 
-    ocr_bboxes_orig: List[List[int]] = []
-    if ocr_result.status == "succeeded" and ocr_result.regions and doc_result.original_bgr is not None and doc_result.processed_bgr is not None:
-        oh, ow = doc_result.original_bgr.shape[:2]
-        ph, pw = doc_result.processed_bgr.shape[:2]
-        sx = ow / max(1, pw)
-        sy = oh / max(1, ph)
-        for r in ocr_result.regions:
-            ocr_bboxes_orig.append(
-                [int(r.bbox[0] * sx), int(r.bbox[1] * sy), int(r.bbox[2] * sx), int(r.bbox[3] * sy)]
-            )
+    if not is_valid_document:
+        from services.image_integrity import ImageIntegrityOutput
 
-    portrait_bbox = detect_document_portrait_bbox(doc_result.original_bgr, settings=cfg)
-    integrity_output = analyze_image_integrity(
-        doc_result.original_bgr,
-        is_jpeg_source=is_jpeg,
-        document_type=document_type,
-        case_dir=case_dir,
-        raw_file_bytes=file_bytes if not doc_result.file_info.is_pdf else None,
-        ocr_bboxes=ocr_bboxes_orig,
-        portrait_bbox=portrait_bbox,
-    )
-    service_statuses["image_integrity"] = integrity_output.status
-    all_findings.extend(integrity_output.findings)
+        integrity_output = ImageIntegrityOutput(status="skipped", findings=[], metrics={})
+        service_statuses["image_integrity"] = "skipped"
+    else:
+        ocr_bboxes_orig: List[List[int]] = []
+        if ocr_result.status == "succeeded" and ocr_result.regions and doc_result.original_bgr is not None and doc_result.processed_bgr is not None:
+            oh, ow = doc_result.original_bgr.shape[:2]
+            ph, pw = doc_result.processed_bgr.shape[:2]
+            sx = ow / max(1, pw)
+            sy = oh / max(1, ph)
+            for r in ocr_result.regions:
+                ocr_bboxes_orig.append(
+                    [int(r.bbox[0] * sx), int(r.bbox[1] * sy), int(r.bbox[2] * sx), int(r.bbox[3] * sy)]
+                )
+
+        portrait_bbox = detect_document_portrait_bbox(doc_result.original_bgr, settings=cfg)
+        integrity_output = analyze_image_integrity(
+            doc_result.original_bgr,
+            is_jpeg_source=is_jpeg,
+            document_type=document_type,
+            case_dir=case_dir,
+            raw_file_bytes=file_bytes if not doc_result.file_info.is_pdf else None,
+            ocr_bboxes=ocr_bboxes_orig,
+            portrait_bbox=portrait_bbox,
+        )
+        service_statuses["image_integrity"] = integrity_output.status
+        all_findings.extend(integrity_output.findings)
 
     # Step 4b: Cross-case duplicate, visual replay, and identity-reuse screening
     _notify(stage_callback, "Screening for duplicate submissions and cross-case ID reuse...", 0.75)
@@ -322,8 +352,8 @@ def run_document_analysis(
     _notify(stage_callback, "Evaluating optional portrait comparison...", 0.82)
     face_output = compare_document_and_reference_face(
         doc_result.original_bgr,
-        reference_face_bytes,
-        consent_given=face_consent_given,
+        reference_face_bytes if is_valid_document else None,
+        consent_given=face_consent_given if is_valid_document else False,
         threshold=cfg.face_similarity_threshold,
         settings=cfg,
     )
@@ -340,46 +370,53 @@ def run_document_analysis(
     # Step 7: Transparent risk scoring + calibrated ML multi-signal check
     _notify(stage_callback, "Computing explainable preliminary risk assessment...", 0.92)
     has_readable_text = ocr_result.status == "succeeded" and len(ocr_result.regions) > 0
-    cal_features = extract_calibration_features(
-        blur_variance=doc_result.quality_metrics.blur_variance if doc_result.quality_metrics else 0.0,
-        ocr_avg_conf=ocr_result.average_confidence if ocr_result.status == "succeeded" else 0.0,
-        findings=all_findings,
-        integrity_metrics=integrity_output.metrics or {},
-    )
-    ml_cal = predict_calibrated_risk(cal_features)
-    if (
-        ml_cal.get("available")
-        and float(ml_cal.get("tamper_probability", 0.0)) >= 0.85
-        and not any(f.get("source_service") == "image_integrity" for f in all_findings)
-    ):
-        all_findings.append(
-            {
-                "source_service": "image_integrity",
-                "field_name": None,
-                "rule_id": "ML_HIGH_ANOMALY_SIGNAL",
-                "category": "ML Forensic Calibration",
-                "severity": "high",
-                "confidence": round(float(ml_cal["tamper_probability"]), 2),
-                "explanation": (
-                    f"Calibrated {ml_cal.get('model_type', 'ML')} model flagged high multi-metric tampering likelihood "
-                    f"({float(ml_cal['tamper_probability']) * 100:.1f}%) across combined compression, noise, and sharpness signals."
-                ),
-                "evidence": ml_cal,
-            }
+    if is_valid_document:
+        cal_features = extract_calibration_features(
+            blur_variance=doc_result.quality_metrics.blur_variance if doc_result.quality_metrics else 0.0,
+            ocr_avg_conf=ocr_result.average_confidence if ocr_result.status == "succeeded" else 0.0,
+            findings=all_findings,
+            integrity_metrics=integrity_output.metrics or {},
         )
+        ml_cal = predict_calibrated_risk(cal_features)
+        if (
+            ml_cal.get("available")
+            and float(ml_cal.get("tamper_probability", 0.0)) >= 0.85
+            and not any(f.get("source_service") == "image_integrity" for f in all_findings)
+        ):
+            all_findings.append(
+                {
+                    "source_service": "image_integrity",
+                    "field_name": None,
+                    "rule_id": "ML_HIGH_ANOMALY_SIGNAL",
+                    "category": "ML Forensic Calibration",
+                    "severity": "high",
+                    "confidence": round(float(ml_cal["tamper_probability"]), 2),
+                    "explanation": (
+                        f"Calibrated {ml_cal.get('model_type', 'ML')} model flagged high multi-metric tampering likelihood "
+                        f"({float(ml_cal['tamper_probability']) * 100:.1f}%) across combined compression, noise, and sharpness signals."
+                    ),
+                    "evidence": ml_cal,
+                }
+            )
+    else:
+        ml_cal = {"available": False, "reason": "Skipped because upload is not an identity document."}
 
     risk_out = compute_risk_assessment(
         all_findings,
         service_statuses,
         has_readable_text=has_readable_text,
+        is_document=is_valid_document,
     )
     risk_out.score_breakdown["image_dhash"] = image_dhash
     risk_out.score_breakdown["id_fingerprint"] = id_fingerprint
     risk_out.score_breakdown["checkpoint_name"] = checkpoint_name.strip() or "Default Checkpoint"
     risk_out.score_breakdown["ml_calibration"] = ml_cal
+    risk_out.score_breakdown["is_document"] = is_valid_document
 
     # Determine final analysis state machine outcome
     if ocr_result.status == "failed" and integrity_output.status == "failed":
+        final_status = "Failed"
+    elif risk_out.risk_category == "Not a Document":
         final_status = "Failed"
     elif risk_out.risk_category == "Inconclusive":
         final_status = "Inconclusive"

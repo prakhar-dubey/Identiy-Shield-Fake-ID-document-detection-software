@@ -23,8 +23,8 @@ def render_risk_gauge(score: float | None, risk_category: str) -> None:
         bar_color = "#D97706"
     elif risk_category == "High Risk Indicators":
         bar_color = "#DC2626"
-    elif risk_category == "Inconclusive":
-        bar_color = "#64748B"
+    elif risk_category in {"Inconclusive", "Not a Document"}:
+        bar_color = "#475569"
 
     fig = go.Figure(
         go.Indicator(
@@ -70,8 +70,15 @@ def render_risk_assessment_card(analysis_result: Any) -> None:
         "Review Required": "Suspicious Indicators Detected — Human Review Required",
         "High Risk Indicators": "High Likelihood of Tampering / Forgery Indicators",
         "Inconclusive": "Inconclusive — Cannot Determine Reliably",
+        "Not a Document": "Not Any Identity Document Standard (Upload a Valid ID Document)",
     }
     verdict_text = verdict_map.get(analysis_result.risk_category, analysis_result.risk_category)
+
+    if analysis_result.risk_category == "Not a Document":
+        st.error(
+            "**Not an Identity Document:** This uploaded photo/file does not match any supported "
+            "identity or travel document standard (Aadhaar, PAN, Passport, Visa, Permit, or Driving Licence)."
+        )
 
     g_col, card_col = st.columns([1.0, 1.6])
     with g_col:

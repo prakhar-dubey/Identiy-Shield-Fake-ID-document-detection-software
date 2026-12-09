@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
-from config.document_rules import DocumentTypeRule, get_document_rule
+from config.document_rules import DOCUMENT_RULES, DocumentTypeRule, get_document_rule
 from config.settings import get_settings
 from services.field_extractor import ExtractedFieldRecord
 from services.ocr_service import OCRResult
@@ -242,6 +242,128 @@ def _compare_reference_values(
                 }
             )
     return findings
+
+
+_NON_NAME_STRUCTURED_FIELDS = {
+    "document_number",
+    "passport_number",
+    "dob",
+    "issue_date",
+    "expiry_date",
+    "nationality",
+    "gender",
+    "visa_type",
+    "entry_validation",
+    "stay_duration",
+    "permit_type",
+    "authorized_zone",
+    "father_name",
+}
+
+_GENERAL_DOC_KEYWORDS: tuple[str, ...] = (
+    "government of india",
+    "govt. of india",
+    "republic of india",
+    "union of india",
+    "unique identification",
+    "uidai",
+    "aadhaar",
+    "income tax department",
+    "permanent account number",
+    "passport",
+    "nationality",
+    "surname",
+    "given name",
+    "visa",
+    "entries",
+    "stay duration",
+    "duration of stay",
+    "immigration",
+    "permit",
+    "authorized zone",
+    "checkpoint",
+    "driving licence",
+    "driving license",
+    "dl no",
+    "date of birth",
+    "year of birth",
+    "dob",
+    "d.o.b",
+    "yob",
+    "date of issue",
+    "date of expiry",
+    "valid until",
+    "valid till",
+    "valid from",
+    "father's name",
+    "father name",
+    "gender",
+)
+
+_ID_OR_DATE_PATTERNS: tuple[str, ...] = (
+    r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b",
+    r"\b[A-Z]{5}\d{4}[A-Z]\b",
+    r"\b[A-Z]\d{7}\b",
+    r"\b[A-Z]{2}[-\s]?\d{2}[-\s]?(?:19|20)\d{2}\d{7}\b",
+    r"\b(?:PRM|ILP)[-\s]?\d{4,10}\b",
+    r"P<[A-Z]{3}",
+    r"<<[A-Z0-9<]{5,}",
+    r"\b\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}\b",
+)
+
+
+def detect_identity_document_presence(
+    ocr_result: OCRResult,
+    extracted_fields: Sequence[ExtractedFieldRecord],
+    auth_decoded_payload: Optional[Dict[str, Any]] = None,
+) -> tuple[bool, Dict[str, Any]]:
+    """Determine whether an uploaded image exhibits markers of any supported identity document standard."""
+    if ocr_result.status != "succeeded":
+        return True, {"checked": False, "reason": "ocr_not_succeeded"}
+
+    payload = auth_decoded_payload or {}
+    has_qr_or_mrz = bool(payload.get("qr_detected") or payload.get("mrz_detected"))
+
+    raw_text = ocr_result.raw_text or ""
+    raw_lower = raw_text.lower()
+
+    all_keywords: set[str] = set(_GENERAL_DOC_KEYWORDS)
+    for rule in DOCUMENT_RULES.values():
+        for kw in rule.expected_keywords:
+            if kw.strip().lower() not in {"male", "female", "valid", "stay", "border", "pass", "father"}:
+                all_keywords.add(kw.strip().lower())
+
+    matched_keywords: List[str] = []
+    for kw in sorted(all_keywords):
+        if len(kw) <= 4:
+            if re.search(rf"\b{re.escape(kw)}\b", raw_lower):
+                matched_keywords.append(kw)
+        elif kw in raw_lower:
+            matched_keywords.append(kw)
+
+    matched_patterns = [pat for pat in _ID_OR_DATE_PATTERNS if re.search(pat, raw_text, re.IGNORECASE)]
+
+    non_name_fields = [
+        f.field_name
+        for f in extracted_fields
+        if f.field_name in _NON_NAME_STRUCTURED_FIELDS and f.status in {"extracted", "low_confidence"}
+    ]
+
+    is_document = bool(
+        has_qr_or_mrz
+        or len(matched_keywords) >= 1
+        or len(matched_patterns) >= 1
+        or len(non_name_fields) >= 1
+    )
+    return is_document, {
+        "checked": True,
+        "is_document": is_document,
+        "ocr_region_count": len(ocr_result.regions),
+        "matched_keywords": matched_keywords[:10],
+        "matched_pattern_count": len(matched_patterns),
+        "structured_field_hits": non_name_fields,
+        "has_qr_or_mrz": has_qr_or_mrz,
+    }
 
 
 def verify_extracted_text(

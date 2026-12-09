@@ -27,7 +27,7 @@ def render() -> None:
     doc_type = c2.selectbox("Document Type", ["All"] + supported_document_types())
     risk_cat = c3.selectbox(
         "Risk Category",
-        ["All", "Low Risk Indicators", "Review Required", "High Risk Indicators", "Inconclusive"],
+        ["All", "Low Risk Indicators", "Review Required", "High Risk Indicators", "Inconclusive", "Not a Document"],
     )
     review_status = c4.selectbox(
         "Review Status",

@@ -78,7 +78,7 @@ def render() -> None:
         doc_filter = f1.selectbox("Document Type", ["All"] + supported_document_types())
         risk_filter = f2.selectbox(
             "Risk Category",
-            ["All", "Low Risk Indicators", "Review Required", "High Risk Indicators", "Inconclusive"],
+            ["All", "Low Risk Indicators", "Review Required", "High Risk Indicators", "Inconclusive", "Not a Document"],
         )
         status_filter = f3.selectbox(
             "Processing Status",

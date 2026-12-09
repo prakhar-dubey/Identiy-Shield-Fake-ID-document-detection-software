@@ -16,6 +16,7 @@ def risk_badge_html(category: str) -> str:
         "Review Required": "ids-badge-review",
         "High Risk Indicators": "ids-badge-high",
         "Inconclusive": "ids-badge-inconclusive",
+        "Not a Document": "ids-badge-notdoc",
         "Completed": "ids-badge-low",
         "Failed": "ids-badge-high",
         "Processing": "ids-badge-blue",
@@ -73,6 +74,7 @@ def render_dashboard_charts(cases: List[Any]) -> None:
                 "Review Required": "#D97706",
                 "High Risk Indicators": "#DC2626",
                 "Inconclusive": "#64748B",
+                "Not a Document": "#475569",
             },
         )
         fig_risk.update_layout(

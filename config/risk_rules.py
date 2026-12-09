@@ -26,6 +26,7 @@ CAUSE_GROUP_CAPS: Dict[str, float] = {
     "ocr_quality": 18.0,
     "field_completeness": 20.0,
     "text_consistency": 38.0,
+    "document_validation": 85.0,
     "qr_mrz_authenticity": 45.0,
     "reference_mismatch": 25.0,
     "image_integrity": 48.0,
@@ -55,6 +56,12 @@ SCORING_RULES: Dict[str, ScoringRule] = {
     ),
     "TXT_DOC_KEYWORDS_MISSING": ScoringRule(
         "TXT_DOC_KEYWORDS_MISSING", "field_completeness", 8.0, "Expected document header/context keywords absent"
+    ),
+    "DOC_NOT_AN_IDENTITY_DOCUMENT": ScoringRule(
+        "DOC_NOT_AN_IDENTITY_DOCUMENT",
+        "document_validation",
+        85.0,
+        "Uploaded image does not match any supported identity or travel document standard",
     ),
     "TXT_DOC_TYPE_MISMATCH": ScoringRule(
         "TXT_DOC_TYPE_MISMATCH",
@@ -241,6 +248,7 @@ RULE_DISPLAY_NAMES: Dict[str, str] = {
     "OCR_FIELD_LOW_CONFIDENCE": "Unclear / Low-Confidence Field",
     "TXT_MISSING_REQUIRED_FIELD": "Required Information Could Not Be Read",
     "TXT_DOC_KEYWORDS_MISSING": "Expected Document Header Text Missing",
+    "DOC_NOT_AN_IDENTITY_DOCUMENT": "Not an Identity Document Standard",
     "TXT_DOC_TYPE_MISMATCH": "Wrong Document Category Uploaded",
     "TXT_INVALID_FORMAT": "Invalid Document Number Format",
     "TXT_HOMOGLYPH_ANOMALY": "Suspicious Look-Alike Characters in ID Number",
@@ -280,6 +288,7 @@ CAUSE_GROUP_LABELS: Dict[str, str] = {
     "ocr_quality": "Image Clarity & Text Readability",
     "field_completeness": "Missing Document Information",
     "text_consistency": "Text & Number Consistency",
+    "document_validation": "Document Standard Presence",
     "qr_mrz_authenticity": "QR Code / Machine-Readable Cross-Check",
     "reference_mismatch": "Comparison With Provided Details",
     "image_integrity": "Image Tampering / Editing Indicators",

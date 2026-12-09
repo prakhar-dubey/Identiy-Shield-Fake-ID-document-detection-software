@@ -259,3 +259,38 @@ def test_watchlist_screening_and_blockchain_ledger_tamper_detection(isolated_env
         ver_bad = verify_ledger_integrity(s)
         assert ver_bad.is_valid is False
         assert ver_bad.broken_block_index == 1
+
+
+def test_non_document_photo_flagged_as_not_a_document(isolated_env) -> None:
+    import io
+    from PIL import Image, ImageDraw
+
+    with get_db_session() as s:
+        u = create_user(s, "photo_user", "photo@local.test", "Photo Tester", "PhotoPass123!", "user")
+        uid = str(u.id)
+
+    # Create a landscape / decorative non-document photo with zero ID cues
+    img = Image.new("RGB", (640, 480), color=(135, 195, 240))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((0, 300, 640, 480), fill=(34, 139, 34))
+    draw.ellipse((460, 50, 560, 150), fill=(253, 224, 71))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+
+    res = run_document_analysis(
+        owner_id=uid,
+        document_type="aadhaar",
+        file_bytes=buf.getvalue(),
+        filename="scenery_photo.png",
+        declared_mime="image/png",
+        enforce_rate_limit=False,
+        settings=isolated_env,
+    )
+    assert res.analysis_status == "Failed"
+    assert res.risk_category == "Not a Document"
+    assert res.risk_score is not None and res.risk_score >= 85.0
+
+    with get_db_session() as s:
+        saved = get_case_with_details(s, res.case_id, requesting_user_id=uid, requesting_user_role="user")
+        assert saved is not None
+        assert "DOC_NOT_AN_IDENTITY_DOCUMENT" in {f.rule_id for f in saved.findings}

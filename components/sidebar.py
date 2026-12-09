@@ -52,6 +52,7 @@ def inject_theme_css() -> None:
         .ids-badge-review { background: #FEF3C7; color: #92400E; }
         .ids-badge-high { background: #FEE2E2; color: #991B1B; }
         .ids-badge-inconclusive { background: #E2E8F0; color: #334155; }
+        .ids-badge-notdoc { background: #F1F5F9; color: #334155; border: 1px solid #94A3B8; }
         .ids-badge-blue { background: #DBEAFE; color: #1E40AF; }
         .ids-chip-row {
             display: flex;

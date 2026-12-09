@@ -23,6 +23,7 @@ def compute_risk_assessment(
     service_statuses: Dict[str, str],
     *,
     has_readable_text: bool = True,
+    is_document: bool = True,
 ) -> RiskAssessmentOutput:
     """Combine independent findings into a 0-100 preliminary indicator score.
 
@@ -75,6 +76,7 @@ def compute_risk_assessment(
         group_totals["ocr_quality"]
         + group_totals["field_completeness"]
         + group_totals["text_consistency"]
+        + group_totals.get("document_validation", 0.0)
         + group_totals.get("qr_mrz_authenticity", 0.0)
         + group_totals["reference_mismatch"]
         + group_totals["image_integrity"]
@@ -97,15 +99,22 @@ def compute_risk_assessment(
     face_signal_score = round(group_totals["face_signal"], 2)
     total_score = round(min(100.0, doc_and_text_score + face_signal_score), 2)
 
-    # Uncertainty / Inconclusive handling
+    # Uncertainty / Non-Document / Inconclusive handling
     insufficient_evidence = (
         service_statuses.get("document_processor") == "failed"
         or service_statuses.get("ocr") == "failed"
-        or succeeded_core < DEFAULT_RISK_THRESHOLDS.min_successful_core_checks
-        or (not has_readable_text and service_statuses.get("image_integrity") != "succeeded")
+        or (is_document and succeeded_core < DEFAULT_RISK_THRESHOLDS.min_successful_core_checks)
+        or (is_document and not has_readable_text and service_statuses.get("image_integrity") != "succeeded")
     )
 
-    if insufficient_evidence:
+    if not is_document:
+        risk_category = "Not a Document"
+        explanation_summary = (
+            f"Risk indicator score is {total_score:.1f}/100 (Not an Identity Document). "
+            "The uploaded image does not match any supported identity document standard "
+            "(no document headers, identifier numbers, dates, MRZ, or QR markers detected)."
+        )
+    elif insufficient_evidence:
         risk_category = "Inconclusive"
         explanation_summary = (
             "Analysis evidence is insufficient or one or more core services failed "

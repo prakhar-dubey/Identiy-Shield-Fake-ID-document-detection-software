@@ -266,3 +266,29 @@ def test_document_type_mismatch_and_zxing_dense_qr() -> None:
     qh, qw = qr_bgr.shape[:2]
     canvas[40 : 40 + qh, 40 : 40 + qw] = qr_bgr
     assert _decode_qr_from_image(canvas) == payload
+
+
+def test_detect_identity_document_presence_rejects_non_document_photos() -> None:
+    from services.text_verification import detect_identity_document_presence
+
+    # Random non-document photo text (e.g. shirt brand / empty photo)
+    photo_ocr = _ocr_from_lines([("SUMMER BEACH TRIP", 0.92), ("SUNSET PARK", 0.89)])
+    is_doc, ev = detect_identity_document_presence(photo_ocr, extract_fields("aadhaar", photo_ocr))
+    assert is_doc is False
+    assert ev["matched_pattern_count"] == 0
+
+    empty_ocr = OCRResult(
+        status="succeeded",
+        engine="rapidocr-onnxruntime",
+        language="en",
+        raw_text="",
+        average_confidence=0.0,
+        regions=[],
+    )
+    is_doc_empty, _ = detect_identity_document_presence(empty_ocr, extract_fields("pan", empty_ocr))
+    assert is_doc_empty is False
+
+    # Regional / minimal card with 12-digit ID or QR still counts as document
+    uid_only_ocr = _ocr_from_lines([("4567 8912 3456", 0.90)])
+    is_doc_uid, _ = detect_identity_document_presence(uid_only_ocr, extract_fields("aadhaar", uid_only_ocr))
+    assert is_doc_uid is True

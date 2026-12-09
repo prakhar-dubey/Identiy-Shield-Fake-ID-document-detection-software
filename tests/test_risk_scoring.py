@@ -128,3 +128,25 @@ def test_tampering_vs_quality_separation_and_ml_calibrator() -> None:
     p_tamp = predict_calibrated_risk(tampered_feats)
     assert p_clean["available"] is True and p_tamp["available"] is True
     assert p_tamp["tamper_probability"] > p_clean["tamper_probability"]
+
+
+def test_non_document_category_keeps_score_without_tampering_label() -> None:
+    statuses = {
+        "document_processor": "succeeded",
+        "ocr": "succeeded",
+        "text_verification": "succeeded",
+        "image_integrity": "skipped",
+    }
+    res = compute_risk_assessment(
+        [
+            {"rule_id": "DOC_NOT_AN_IDENTITY_DOCUMENT", "field_name": None, "explanation": "Not an ID"},
+            {"rule_id": "OCR_LOW_CONFIDENCE", "field_name": None, "explanation": "No text"},
+        ],
+        statuses,
+        has_readable_text=False,
+        is_document=False,
+    )
+    assert res.risk_category == "Not a Document"
+    assert res.risk_score == 97.0
+    assert res.score_breakdown["tampering_score"] == 0.0
+    assert "Not an Identity Document" in res.explanation_summary
