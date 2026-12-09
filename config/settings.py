@@ -14,6 +14,23 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
+def _get_config_value(key: str, default: str | None = None) -> str | None:
+    """Read configuration from environment variables, falling back to Streamlit Cloud secrets."""
+    val = os.getenv(key)
+    if val is not None and val.strip():
+        return val
+    try:
+        import streamlit as st
+
+        if key in st.secrets:
+            sec_val = str(st.secrets[key])
+            if sec_val.strip():
+                return sec_val
+    except Exception:
+        pass
+    return default
+
+
 def _as_bool(value: str | None, default: bool = False) -> bool:
     if value is None:
         return default
@@ -46,8 +63,12 @@ def _resolve_path(raw: str | None, default_rel: str) -> Path:
 
 
 def _default_database_url() -> str:
-    env_url = os.getenv("DATABASE_URL", "").strip()
+    env_url = (_get_config_value("DATABASE_URL") or "").strip()
     if env_url:
+        if env_url.startswith("postgres://"):
+            env_url = "postgresql+psycopg2://" + env_url[len("postgres://"):]
+        elif env_url.startswith("postgresql://"):
+            env_url = "postgresql+psycopg2://" + env_url[len("postgresql://"):]
         return env_url
     # Safe local development fallback path when DATABASE_URL is not configured.
     # Docker Compose and production environments set DATABASE_URL to PostgreSQL.
@@ -59,30 +80,30 @@ def _default_database_url() -> str:
 class Settings:
     """Central runtime configuration for IdentityShield."""
 
-    app_name: str = field(default_factory=lambda: os.getenv("APP_NAME", "IdentityShield"))
-    app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development"))
+    app_name: str = field(default_factory=lambda: _get_config_value("APP_NAME", "IdentityShield") or "IdentityShield")
+    app_env: str = field(default_factory=lambda: _get_config_value("APP_ENV", "development") or "development")
     secret_key: str = field(
-        default_factory=lambda: os.getenv("APP_SECRET_KEY") or secrets.token_urlsafe(32)
+        default_factory=lambda: _get_config_value("APP_SECRET_KEY") or secrets.token_urlsafe(32)
     )
     database_url: str = field(default_factory=_default_database_url)
 
     storage_root: Path = field(
-        default_factory=lambda: _resolve_path(os.getenv("STORAGE_ROOT"), "storage/private")
+        default_factory=lambda: _resolve_path(_get_config_value("STORAGE_ROOT"), "storage/private")
     )
     temp_dir: Path = field(
-        default_factory=lambda: _resolve_path(os.getenv("TEMP_DIR"), "storage/tmp")
+        default_factory=lambda: _resolve_path(_get_config_value("TEMP_DIR"), "storage/tmp")
     )
     models_dir: Path = field(
-        default_factory=lambda: _resolve_path(os.getenv("MODELS_DIR"), "storage/models")
+        default_factory=lambda: _resolve_path(_get_config_value("MODELS_DIR"), "storage/models")
     )
 
-    max_upload_mb: int = field(default_factory=lambda: _as_int(os.getenv("MAX_UPLOAD_MB"), 10))
-    max_pdf_pages: int = field(default_factory=lambda: _as_int(os.getenv("MAX_PDF_PAGES"), 10))
+    max_upload_mb: int = field(default_factory=lambda: _as_int(_get_config_value("MAX_UPLOAD_MB"), 10))
+    max_pdf_pages: int = field(default_factory=lambda: _as_int(_get_config_value("MAX_PDF_PAGES"), 10))
     document_retention_days: int = field(
-        default_factory=lambda: _as_int(os.getenv("DOCUMENT_RETENTION_DAYS"), 30)
+        default_factory=lambda: _as_int(_get_config_value("DOCUMENT_RETENTION_DAYS"), 30)
     )
     rate_limit_uploads_per_min: int = field(
-        default_factory=lambda: _as_int(os.getenv("RATE_LIMIT_UPLOADS_PER_MIN"), 12)
+        default_factory=lambda: _as_int(_get_config_value("RATE_LIMIT_UPLOADS_PER_MIN"), 12)
     )
 
     min_image_width: int = 320
@@ -91,15 +112,15 @@ class Settings:
     blur_variance_threshold: float = 45.0
     low_ocr_confidence_threshold: float = 0.65
 
-    ocr_language: str = field(default_factory=lambda: os.getenv("OCR_LANGUAGE", "en"))
+    ocr_language: str = field(default_factory=lambda: _get_config_value("OCR_LANGUAGE", "en") or "en")
     face_similarity_threshold: float = field(
-        default_factory=lambda: _as_float(os.getenv("FACE_SIMILARITY_THRESHOLD"), 0.363)
+        default_factory=lambda: _as_float(_get_config_value("FACE_SIMILARITY_THRESHOLD"), 0.363)
     )
     allow_model_download: bool = field(
-        default_factory=lambda: _as_bool(os.getenv("ALLOW_MODEL_DOWNLOAD"), True)
+        default_factory=lambda: _as_bool(_get_config_value("ALLOW_MODEL_DOWNLOAD"), True)
     )
     official_verification_provider: str = field(
-        default_factory=lambda: os.getenv("OFFICIAL_VERIFICATION_PROVIDER", "none")
+        default_factory=lambda: _get_config_value("OFFICIAL_VERIFICATION_PROVIDER", "none") or "none"
     )
 
     allowed_extensions: tuple[str, ...] = ("jpg", "jpeg", "png", "pdf")
