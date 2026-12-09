@@ -1,95 +1,104 @@
-# IdentityShield
+# Identity Shield
 
-**IdentityShield** is a modular, explainable preliminary identity document analysis web application built with **Python**, **Streamlit**, **OpenCV**, **RapidOCR (ONNXRuntime PaddleOCR)**, **PyMuPDF**, **OpenCV YuNet + SFace**, **SQLAlchemy**, **Alembic**, and **PostgreSQL**.
+### Identity Document Screening Assistant
 
-> **Important Scope Notice:** IdentityShield generates **preliminary risk indicators and structured explanations**—never a binary "Fake/Real" verdict and never official government verification. When no authorized issuer API is connected, the application explicitly states:
-> *"Official verification unavailable. This result is based on automated document analysis."*
+IdentityShield is a local, explainable web application built with **Python and Streamlit** to assist authorized reviewers in screening identity and travel documents. It combines OCR, document-specific consistency checks, image-integrity analysis, cross-case screening, and optional consent-based face comparison to highlight findings that may require human review.
 
----
+> **Important:** IdentityShield is not an official identity-verification service. It does not connect to UIDAI, Income Tax, or passport government registries. Results are automated screening indicators—not proof that a document is genuine or fraudulent.
 
-## Features & Architecture
+## Features
 
-- **Streamlit UI (`app.py`, `pages/`, `components/`)**: Clean light theme with Dashboard (real DB metrics + Plotly charts), New Document Analysis (JPG/PNG/PDF + PDF page selection + optional consent-gated portrait upload), Analysis Results (masked sensitive IDs by default, expandable findings, reviewer workflow), Case History, Review Queue, Settings, and Help.
-- **Document Processing (`services/document_processor.py`, `utils/file_validation.py`, `utils/image_preprocessing.py`)**: Magic-byte signature validation, SHA-256 hashing, PyMuPDF PDF page rendering, EXIF orientation, CLAHE contrast normalization, Hough deskewing, noise reduction, and blur/resolution scoring. Original uploaded files remain immutable in private storage.
-- **OCR & Field Extraction (`services/ocr_service.py`, `services/field_extractor.py`, `config/document_rules.py`)**: Decoupled `RapidOCR` engine paired with configurable document schemas for **Aadhaar**, **PAN**, **Passport**, and **Driving Licence**. Preserves raw OCR strings and normalized values; marks missing fields explicitly as `Unavailable`.
-- **Text Verification (`services/text_verification.py`)**: Rule-based validation for required fields, date validity & chronology, identifier format patterns, homoglyph anomalies, internal contradictions, and optional user-supplied reference comparison.
-- **Image Integrity Analysis (`services/image_integrity.py`)**: OpenCV Error Level Analysis (ELA), spatial noise-residual variance, boundary sharpness discontinuities, and coherent copy-move clustering—clearly distinguishing detected anomalies from confirmed manipulation.
-- **Optional Face Matching (`services/face_matching.py`)**: Strictly gated by explicit user consent and presence of a reference portrait. Uses OpenCV YuNet (`face_detection_yunet_2023mar.onnx`) + SFace (`face_recognition_sface_2021dec.onnx`), handles 0 or >1 faces as `Inconclusive`, and discards temporary face crops and embeddings immediately.
-- **Transparent Risk Scoring (`services/risk_scoring.py`, `config/risk_rules.py`)**: Deduplicated root-cause group caps (`0–100`), separate biometric signal reporting, and `Inconclusive` handling when core services fail or text is unreadable.
-- **Persistent Storage & RBAC (`database/`)**: PostgreSQL + SQLAlchemy ORM + Alembic migrations, bcrypt password hashing, role-based access (`admin`, `reviewer`, `user`), PII-redacted logging, audit trail, and retention cleanup.
+- **OCR and field extraction:** Extracts text and structured fields from uploaded documents.
+- **Document consistency checks:** Applies format, date, chronology, checksum, QR, and MRZ checks where supported.
+- **Image-integrity analysis:** Examines metadata and visual signals such as ELA, noise inconsistencies, block-grid mismatches, and possible copy-move regions.
+- **Risk assessment:** Combines findings into a 0–100 risk score with separate tampering, image-quality/OCR, and face-comparison components.
+- **Cross-case screening:** Checks for exact file reuse, visual replay, and keyed ID conflicts across cases.
+- **Optional face comparison:** Performs reference or live portrait comparison only after explicit consent.
+- **Review and audit tools:** Includes case history, reviewer queue, exports, access roles, and a tamper-evident audit ledger.
 
----
+## Supported Documents
 
-## Local vs. External Features
+| Document type | Examples of checks |
+|---|---|
+| Aadhaar | Verhoeff checksum and available QR/XML consistency checks |
+| PAN | Number pattern and entity-category checks |
+| Passport | MRZ check digits and visual-field comparison |
+| Visa / Travel Authorization | Date, stay-duration, and stamp-related checks |
+| Permit / Border Pass | Permit ID, checkpoint zone, and validity dates |
+| Driving Licence | Licence number and date chronology |
 
-| Capability | Runs Locally Without Paid APIs? | Notes |
-|---|---|---|
-| Document validation, PDF rendering, preprocessing | Yes | PyMuPDF + OpenCV + Pillow |
-| OCR text extraction & field extraction | Yes | `rapidocr-onnxruntime` (local ONNX inference) |
-| Text verification & image integrity analysis | Yes | Pure Python + OpenCV + NumPy |
-| Risk scoring, auth, case history, review queue | Yes | SQLAlchemy + bcrypt + PostgreSQL (or local SQLite dev DB) |
-| Optional face detection & similarity comparison | Yes (first run downloads ~37 MB ONNX models) | OpenCV Zoo YuNet & SFace cached in `storage/models/` (`ALLOW_MODEL_DOWNLOAD=false` skips download and returns `Inconclusive` if uncached) |
-| Official government/issuer verification | Requires external authorized provider | Disabled (`none`) by default; interface in `services/official_verification.py` |
+Supported uploads: **JPG, JPEG, PNG, and PDF**, up to **10 MB**.
 
----
+## Technology Stack
 
-## Environment Configuration
+- **Application:** Python, Streamlit, Pandas, Plotly
+- **Document processing:** PyMuPDF, Pillow, OpenCV, NumPy
+- **OCR:** RapidOCR with ONNX Runtime
+- **QR / barcode decoding:** zxing-cpp and OpenCV
+- **Face comparison:** OpenCV Zoo YuNet and SFace
+- **ML calibration:** XGBoost, scikit-learn, joblib
+- **Database:** SQLAlchemy, Alembic, PostgreSQL or local SQLite
+- **Security:** bcrypt, HMAC-SHA256 fingerprints, redacted logging, SHA-256 hash-chained audit ledger
+- **Testing:** pytest and Streamlit AppTest
 
-1. Copy the sample environment file:
-   ```bash
-   cp .env.example .env
-   ```
-2. Edit `.env` and set strong values for:
-   - `APP_SECRET_KEY`
-   - `DATABASE_URL` (e.g. `postgresql+psycopg2://identityshield:<password>@localhost:5432/identityshield`)
-   - Optionally `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` if seeding via CLI.
+## Application Areas
 
-> **No Hardcoded Passwords:** Credentials are never embedded in source code. On a fresh database, you can either create the initial Administrator in the web UI on first launch, or run `python -m database.seed --create-user`.
+The interface includes a dashboard, new document analysis, analysis results, case history, review queue, settings, and help pages. Results provide risk summaries, extracted fields, forensic visualizations, findings, reports, and human-review records.
 
----
+## Risk Categories
 
-## Running with Docker Compose (Recommended for PostgreSQL)
+| Score | Category |
+|---:|---|
+| 0–24.9 | Low Risk Indicators |
+| 25–54.9 | Review Required |
+| 55–100 | High Risk Indicators |
+| Any score when core processing fails | Inconclusive |
 
-```bash
-cp .env.example .env
-# Edit .env with your preferred passwords and APP_SECRET_KEY
-docker compose up --build
-```
+A low score does not guarantee authenticity. Image quality, OCR errors, compression, lighting, and document format can affect the findings.
 
-The container automatically applies Alembic migrations (`alembic upgrade head`) and launches Streamlit at:
-`http://localhost:8501`
+## Local Setup
 
----
+1. Clone or download this repository.
+2. Create and activate a Python virtual environment.
+3. Install the project dependencies.
+4. Configure the database and any required model files.
+5. Start the Streamlit application.
 
-## Running Locally (Python Virtual Environment)
-
-1. Install Python 3.11+ and dependencies:
-   ```bash
-   python -m venv .venv
-   # Windows PowerShell: .venv\Scripts\Activate.ps1
-   # Linux/macOS: source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-2. Ensure PostgreSQL is running and `DATABASE_URL` in `.env` points to it (or omit `DATABASE_URL` for the local SQLite fallback at `storage/identityshield_local.db` during quick local evaluation).
-3. Run database migrations:
-   ```bash
-   alembic upgrade head
-   ```
-4. (Optional) Create initial users via CLI:
-   ```bash
-   python -m database.seed --create-user --username admin --role admin
-   ```
-5. Start the Streamlit application:
-   ```bash
-   streamlit run app.py
-   ```
-
----
-
-## Running Automated Tests
+Example commands, assuming the entry point is `app.py` and dependencies are listed in `requirements.txt`:
 
 ```bash
-pytest -v
+python -m venv .venv
 ```
 
-All tests use isolated temporary databases, temporary private storage directories, and synthetic non-real identity samples.
+Activate the environment, then run:
+
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+The local configuration uses SQLite at `storage/identityshield_local.db`. PostgreSQL is supported for production or Docker-based setups. Follow the project’s configuration files for the exact database settings and required model paths.
+
+## Machine Learning Calibration
+
+The XGBoost calibrator uses 16 numeric features and was trained on 600 balanced synthetic samples. The reported five-fold cross-validation results—accuracy **0.9983**, F1 **0.9983**, and ROC-AUC **0.9999**—apply to the synthetic feature distribution, not to real-world fraud benchmarks. They should not be interpreted as validated real-world detection accuracy.
+
+## Privacy and Security Notes
+
+- Use synthetic or authorized sample documents for demos and testing.
+- Do not commit real identity documents, database files containing personal data, credentials, or secrets to the repository.
+- Store sensitive configuration outside source control.
+- Face comparison requires explicit consent; the application reports that face crops and embeddings are discarded after scoring.
+- Sensitive identifiers are masked in the interface by default, and keyed fingerprints are used for specified cross-case checks.
+
+## Limitations
+
+IdentityShield performs automated screening, not issuer verification. Mathematical and structural checks establish internal consistency only. Visual and face-comparison signals can produce false positives or false negatives, and the calibration model has not been validated against real-world fraud ground truth. Findings should be reviewed by an authorized person before any consequential decision.
+
+## Project Status
+
+Developed as a B.Tech seventh-semester minor project. The application includes automated screening workflows, reviewer-facing tools, and tests for selected processing and verification components.
+
+---
+
+**Use responsibly:** Identity documents contain sensitive personal information. Only process documents when authorized, and follow applicable privacy, security, and data-retention requirements.
