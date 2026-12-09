@@ -1,0 +1,28 @@
+{
+  "model_type": "XGBClassifier (XGBoost)",
+  "cv_metrics": {
+    "accuracy": 0.9983,
+    "f1": 0.9983,
+    "roc_auc": 0.9999
+  },
+  "trained_samples": 600,
+  "reviewed_db_samples": 0,
+  "feature_names": [
+    "blur_variance",
+    "ocr_avg_conf",
+    "missing_required_count",
+    "ela_robust_z",
+    "noise_high_ratio",
+    "noise_low_ratio",
+    "blockiness_z",
+    "ocr_text_ela_z_max",
+    "portrait_noise_ratio",
+    "portrait_ela_diff",
+    "typography_anomaly_score",
+    "sharpness_z",
+    "fft_moire_peaks",
+    "has_checksum_or_mrz_fail",
+    "has_qr_mismatch",
+    "has_doc_type_mismatch"
+  ]
+}

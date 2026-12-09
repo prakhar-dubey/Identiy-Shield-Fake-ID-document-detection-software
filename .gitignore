@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.docx
+storage/*
+!storage/.gitkeep
+!storage/models/
+storage/models/*
+!storage/models/risk_calibrator.joblib
+!storage/models/risk_calibrator_meta.json

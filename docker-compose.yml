@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: identityshield-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-identityshield}
+      POSTGRES_USER: ${POSTGRES_USER:-identityshield}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_pg_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-identityshield} -d ${POSTGRES_DB:-identityshield}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: identityshield-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-identityshield}:${POSTGRES_PASSWORD:-change_me_pg_password}@postgres:5432/${POSTGRES_DB:-identityshield}
+      STORAGE_ROOT: /app/storage/private
+      TEMP_DIR: /app/storage/tmp
+      MODELS_DIR: /app/storage/models
+    ports:
+      - "8501:8501"
+    volumes:
+      - app_storage:/app/storage/private
+
+volumes:
+  postgres_data:
+  app_storage:
