@@ -1,6 +1,6 @@
 # IdentityShield
 
-### AI-Assisted Identity Document Screening
+### Identity Document Screening Assistant
 
 IdentityShield is a local, explainable web application built with **Python and Streamlit** to assist authorized reviewers in screening identity and travel documents. It combines OCR, document-specific consistency checks, image-integrity analysis, cross-case screening, and optional consent-based face comparison to highlight findings that may require human review.
 
